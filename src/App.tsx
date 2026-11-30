@@ -8,6 +8,9 @@ import SongPresenterPage from './pages/SongPresenterPage'
 import ViewPage from './pages/ViewPage'
 import RoomInfoPage from './pages/RoomInfoPage'
 import { wakeUpSync } from './services/DataService'
+import { getCurrentRoom, verifyActiveRoom } from './services/RoomService'
+import { presentationRealtime } from './services/PresentationRealtimeService'
+import { useStore } from './store/useStore'
 
 function App() {
   useEffect(() => {
@@ -17,7 +20,35 @@ function App() {
       void wakeUpSync('online-event')
     }
     window.addEventListener('online', handleOnline)
-    return () => window.removeEventListener('online', handleOnline)
+
+    // Reconnect active controller session & respond to presentation sync requests
+    let unsubSync: (() => void) | null = null
+    const initControllerRoom = async () => {
+      const { roomId, isOwner, deviceType } = getCurrentRoom()
+      if (!roomId || isOwner || deviceType !== 'controller') return
+
+      const isActive = await verifyActiveRoom()
+      if (!isActive) return
+
+      presentationRealtime.connect(roomId)
+      unsubSync = presentationRealtime.onRequestSync(() => {
+        const { isLiveActive, liveSongId, liveSectionIndex, liveSlideIndex } = useStore.getState()
+        if (isLiveActive && liveSongId !== null) {
+          void presentationRealtime.send({
+            type: 'SHOW_SLIDE',
+            songId: liveSongId,
+            sectionIndex: liveSectionIndex,
+            slideIndex: liveSlideIndex,
+          })
+        }
+      })
+    }
+    void initControllerRoom()
+
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      unsubSync?.()
+    }
   }, [])
 
   return (

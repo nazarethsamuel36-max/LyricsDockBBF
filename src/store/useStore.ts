@@ -18,6 +18,31 @@ function isRoomActive() {
   return Boolean(getCurrentRoom().roomId)
 }
 
+const PRESENTER_STATE_KEY = 'worship_runtime_presenter_state'
+
+interface PersistedPresenterState {
+  currentSongId: number | null
+  currentSectionIndex: number
+  currentSlideIndex: number
+  presentationDensity: 4 | 2 | 1
+  liveSongId: number | null
+  liveSectionIndex: number
+  liveSlideIndex: number
+  isLiveActive: boolean
+}
+
+function loadPresenterState(): Partial<PersistedPresenterState> {
+  try {
+    const raw = localStorage.getItem(PRESENTER_STATE_KEY)
+    if (!raw) return {}
+    return JSON.parse(raw) as Partial<PersistedPresenterState>
+  } catch {
+    return {}
+  }
+}
+
+const initialPersisted = loadPresenterState()
+
 interface StoreState {
   selectedLanguage: string;
   setSelectedLanguage: (lang: string) => void;
@@ -62,7 +87,7 @@ export const useStore = create<StoreState>((set) => ({
     newSetlist.splice(toIndex, 0, removed);
     return { setlist: newSetlist };
   }),
-  currentSongId: null,
+  currentSongId: initialPersisted.currentSongId ?? null,
   setCurrentSongId: (id) => {
     set({
       currentSongId: id,
@@ -71,7 +96,7 @@ export const useStore = create<StoreState>((set) => ({
       liveSongId: null,
       liveSectionIndex: 0,
       liveSlideIndex: 0,
-      isLiveActive: false,
+      isLiveActive: initialPersisted.isLiveActive ?? false,
     })
 
     sendRealtimeCommand(id === null ? { type: 'CLEAR_SONG' } : { type: 'LOAD_SONG', songId: id })
@@ -80,8 +105,8 @@ export const useStore = create<StoreState>((set) => ({
       channel.postMessage({ type: 'currentSongId', value: id })
     }
   },
-  currentSectionIndex: 0,
-  currentSlideIndex: 0,
+  currentSectionIndex: initialPersisted.currentSectionIndex ?? 0,
+  currentSlideIndex: initialPersisted.currentSlideIndex ?? 0,
   setCurrentSectionIndex: (index) => {
     set({ currentSectionIndex: index })
     
@@ -103,7 +128,7 @@ export const useStore = create<StoreState>((set) => ({
       channel.postMessage({ type: 'resetPresentation' })
     }
   },
-  presentationDensity: 1,
+  presentationDensity: initialPersisted.presentationDensity ?? 1,
   setPresentationDensity: (density) => {
     set({ presentationDensity: density })
     
@@ -113,9 +138,9 @@ export const useStore = create<StoreState>((set) => ({
   },
 
   // Live states
-  liveSongId: null,
-  liveSectionIndex: 0,
-  liveSlideIndex: 0,
+  liveSongId: initialPersisted.liveSongId ?? null,
+  liveSectionIndex: initialPersisted.liveSectionIndex ?? 0,
+  liveSlideIndex: initialPersisted.liveSlideIndex ?? 0,
   setLiveSlide: (songId, sectionIndex, slideIndex) => {
     set({ liveSongId: songId, liveSectionIndex: sectionIndex, liveSlideIndex: slideIndex, isLiveActive: true })
 
@@ -127,10 +152,10 @@ export const useStore = create<StoreState>((set) => ({
       channel.postMessage({ type: 'liveSlide', value: { songId, sectionIndex, slideIndex } })
     }
   },
-  isLiveActive: false,
+  isLiveActive: initialPersisted.isLiveActive ?? false,
   setIsLiveActive: (active) => {
     set(active ? { isLiveActive: true } : {
-      isLiveActive: false,
+      isLiveActive: initialPersisted.isLiveActive ?? false,
       liveSongId: null,
       liveSectionIndex: 0,
       liveSlideIndex: 0,
@@ -181,3 +206,22 @@ channel.onmessage = (event) => {
   
   isBroadcasting = false
 }
+
+// Persist presenter/live state so refreshing or reopening the browser restores it
+useStore.subscribe((state) => {
+  try {
+    const payload: PersistedPresenterState = {
+      currentSongId: state.currentSongId,
+      currentSectionIndex: state.currentSectionIndex,
+      currentSlideIndex: state.currentSlideIndex,
+      presentationDensity: state.presentationDensity,
+      liveSongId: state.liveSongId,
+      liveSectionIndex: state.liveSectionIndex,
+      liveSlideIndex: state.liveSlideIndex,
+      isLiveActive: state.isLiveActive,
+    }
+    localStorage.setItem(PRESENTER_STATE_KEY, JSON.stringify(payload))
+  } catch {
+    // Ignore storage quota errors
+  }
+})

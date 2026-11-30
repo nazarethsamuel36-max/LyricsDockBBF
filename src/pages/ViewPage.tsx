@@ -274,6 +274,7 @@ function ViewPage() {
     if (currentRoom.roomId && currentRoom.isOwner) {
       presentationRealtime.connect(currentRoom.roomId)
       presentationRealtime.subscribe(handleRealtimeCommand)
+      presentationRealtime.requestSync()
       setConnectionStatus('connected')
     }
     // Priority 2: ?room=PASSWORD — auto-join silently (OBS / direct link for non-owner viewers)
@@ -284,6 +285,7 @@ function ViewPage() {
         if (room) {
           presentationRealtime.connect(room.id)
           presentationRealtime.subscribe(handleRealtimeCommand)
+          presentationRealtime.requestSync()
           setConnectionStatus('connected')
         } else {
           setConnectionStatus('error')
@@ -295,6 +297,7 @@ function ViewPage() {
       if (roomId && !isOwner) {
         presentationRealtime.connect(roomId)
         presentationRealtime.subscribe(handleRealtimeCommand)
+        presentationRealtime.requestSync()
         setConnectionStatus('connected')
       } else {
         // Priority 4: BroadcastChannel — same-device tabs
@@ -368,7 +371,7 @@ function ViewPage() {
 
       {/* Invisible corner hotspot to exit presentation view (works in both Create Room & Create QR) */}
       <button
-        onClick={() => navigate('/')}
+        onClick={() => navigate('/?home=1')}
         aria-label="Back to home"
         className="absolute top-0 right-0 z-10 h-[250px] w-[250px] cursor-pointer bg-transparent"
       >

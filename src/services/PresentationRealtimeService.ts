@@ -5,6 +5,7 @@ import { getDeviceId } from './RoomService'
 
 type CommandCallback = (command: PresentationCommand) => void
 type ControllerConnectedCallback = (payload: { deviceId: string; role: string }) => void
+type SyncRequestCallback = () => void
 
 class PresentationRealtimeService {
   private channel: ReturnType<typeof supabase.channel> | null = null
@@ -12,8 +13,11 @@ class PresentationRealtimeService {
   private authorizedControllerId: string | null = null
   private lastSequence = 0
   private sequence = 0
+  private isSubscribed = false
+  private pendingSyncRequest = false
   private callbacks = new Set<CommandCallback>()
   private controllerConnectCallbacks = new Set<ControllerConnectedCallback>()
+  private syncRequestCallbacks = new Set<SyncRequestCallback>()
 
   connect(roomId: string, authorizedControllerId?: string | null) {
     if (this.channel && this.roomId === roomId) {
@@ -47,7 +51,16 @@ class PresentationRealtimeService {
           for (const cb of this.controllerConnectCallbacks) cb(payload)
         }
       })
-      .subscribe()
+      .on('broadcast', { event: 'request_sync' }, () => {
+        for (const cb of this.syncRequestCallbacks) cb()
+      })
+      .subscribe((status) => {
+        this.isSubscribed = status === 'SUBSCRIBED'
+        if (this.isSubscribed && this.pendingSyncRequest) {
+          this.pendingSyncRequest = false
+          void this.sendSyncRequest()
+        }
+      })
   }
 
   setAuthorizedControllerId(id: string | null) {
@@ -60,8 +73,11 @@ class PresentationRealtimeService {
     this.roomId = null
     this.authorizedControllerId = null
     this.lastSequence = 0
+    this.isSubscribed = false
+    this.pendingSyncRequest = false
     this.callbacks.clear()
     this.controllerConnectCallbacks.clear()
+    this.syncRequestCallbacks.clear()
   }
 
   async send(command: PresentationCommand) {
@@ -94,6 +110,26 @@ class PresentationRealtimeService {
     })
   }
 
+  private async sendSyncRequest() {
+    if (!this.channel || !this.roomId) return
+    await this.channel.send({
+      type: 'broadcast',
+      event: 'request_sync',
+      payload: {
+        roomId: this.roomId,
+        deviceId: getDeviceId(),
+      },
+    })
+  }
+
+  requestSync() {
+    if (this.isSubscribed && this.channel && this.roomId) {
+      void this.sendSyncRequest()
+    } else {
+      this.pendingSyncRequest = true
+    }
+  }
+
   subscribe(callback: CommandCallback) {
     this.callbacks.add(callback)
     return () => this.callbacks.delete(callback)
@@ -102,6 +138,11 @@ class PresentationRealtimeService {
   onControllerConnected(callback: ControllerConnectedCallback) {
     this.controllerConnectCallbacks.add(callback)
     return () => this.controllerConnectCallbacks.delete(callback)
+  }
+
+  onRequestSync(callback: SyncRequestCallback) {
+    this.syncRequestCallbacks.add(callback)
+    return () => this.syncRequestCallbacks.delete(callback)
   }
 }
 

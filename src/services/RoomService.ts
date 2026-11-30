@@ -32,6 +32,8 @@ export interface RoomParticipant {
   last_active: string
 }
 
+const ROOM_SESSION_TTL_MS = 12 * 60 * 60 * 1000 // 12 hours
+
 // Generate a human-readable room password (6-8 characters)
 function generateRoomPassword(): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
@@ -74,6 +76,7 @@ export async function createRoom(): Promise<{ room: PresentationRoom; password: 
     localStorage.setItem('worship_runtime_current_room_password', password)
     localStorage.setItem('worship_runtime_is_room_owner', 'true')
     localStorage.setItem('worship_runtime_room_owner_id', room.owner_id)
+    localStorage.setItem('worship_runtime_room_joined_at', String(Date.now()))
     
     return { room: room as PresentationRoom, password }
   } catch (error) {
@@ -106,6 +109,7 @@ export async function joinRoom(password: string, deviceType: 'controller' | 'vie
     localStorage.setItem('worship_runtime_is_room_owner', 'false')
     localStorage.setItem('worship_runtime_device_type', deviceType)
     localStorage.setItem('worship_runtime_room_owner_id', room.owner_id)
+    localStorage.setItem('worship_runtime_room_joined_at', String(Date.now()))
     
     console.log('Successfully joined room:', room.id)
     return room as PresentationRoom
@@ -115,13 +119,69 @@ export async function joinRoom(password: string, deviceType: 'controller' | 'vie
   }
 }
 
+// Clear local room session & cached presenter state
+export function clearLocalRoom(): void {
+  localStorage.removeItem('worship_runtime_current_room_id')
+  localStorage.removeItem('worship_runtime_current_room_password')
+  localStorage.removeItem('worship_runtime_is_room_owner')
+  localStorage.removeItem('worship_runtime_device_type')
+  localStorage.removeItem('worship_runtime_room_owner_id')
+  localStorage.removeItem('worship_runtime_room_joined_at')
+  localStorage.removeItem('worship_runtime_presenter_state')
+}
+
+export function isRoomSessionExpired(): boolean {
+  const joinedAtRaw = localStorage.getItem('worship_runtime_room_joined_at')
+  if (!joinedAtRaw) return false
+  const joinedAt = Number(joinedAtRaw)
+  if (!Number.isFinite(joinedAt)) return true
+  return Date.now() - joinedAt > ROOM_SESSION_TTL_MS
+}
+
+// Verify that the locally stored room is still active and within TTL
+export async function verifyActiveRoom(): Promise<boolean> {
+  const { roomId, password, isOwner, deviceType } = getCurrentRoom()
+  if (!roomId || !password) return false
+
+  if (isRoomSessionExpired()) {
+    clearLocalRoom()
+    return false
+  }
+
+  try {
+    const deviceId = getDeviceId()
+    const roleForCheck: 'controller' | 'viewer' =
+      !isOwner && deviceType === 'controller' ? 'controller' : 'viewer'
+
+    const { data: room, error } = await supabase.rpc('join_presentation_room', {
+      p_password: password.toUpperCase(),
+      p_device_id: deviceId,
+      p_device_type: roleForCheck,
+    })
+
+    if (error || !room) {
+      clearLocalRoom()
+      return false
+    }
+
+    localStorage.setItem('worship_runtime_room_joined_at', String(Date.now()))
+    return true
+  } catch {
+    // On offline/network failure, keep the local session so offline/flaky mobile still works
+    return true
+  }
+}
+
 // Leave current room
 export async function leaveRoom(): Promise<void> {
   try {
     const roomId = localStorage.getItem('worship_runtime_current_room_id')
     const deviceId = getDeviceId()
     
-    if (!roomId) return
+    if (!roomId) {
+      clearLocalRoom()
+      return
+    }
     
     // Remove participant record via secure RPC
     await supabase.rpc('leave_presentation_room', {
@@ -129,14 +189,10 @@ export async function leaveRoom(): Promise<void> {
       p_device_id: deviceId
     })
     
-    // Clear local storage
-    localStorage.removeItem('worship_runtime_current_room_id')
-    localStorage.removeItem('worship_runtime_current_room_password')
-    localStorage.removeItem('worship_runtime_is_room_owner')
-    localStorage.removeItem('worship_runtime_device_type')
-    localStorage.removeItem('worship_runtime_room_owner_id')
+    clearLocalRoom()
   } catch (error) {
     console.error('Error in leaveRoom:', error)
+    clearLocalRoom()
   }
 }
 
