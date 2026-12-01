@@ -17,6 +17,8 @@ function SongLibrary({ onSongSelect }: SongLibraryProps) {
   const [allSongs, setAllSongs] = useState<SongIndex[]>([])
   const [filteredSongs, setFilteredSongs] = useState<(SongIndex & { score?: number; matchType?: string })[]>([])
   const [loading, setLoading] = useState(true)
+  const [addedSongId, setAddedSongId] = useState<number | null>(null)
+  const [showToast, setShowToast] = useState(false)
 
   useEffect(() => { loadSongs() }, [])
 
@@ -50,6 +52,12 @@ function SongLibrary({ onSongSelect }: SongLibraryProps) {
   const handleAddToSetlist = (e: React.MouseEvent, song: SongIndex) => {
     e.stopPropagation()
     addToSetlist({ id: crypto.randomUUID(), type: 'song', songId: song.id, order: 0 })
+    setAddedSongId(song.id)
+    setShowToast(true)
+    setTimeout(() => {
+      setAddedSongId((prev) => (prev === song.id ? null : prev))
+      setShowToast(false)
+    }, 500)
   }
 
   return (
@@ -93,11 +101,21 @@ function SongLibrary({ onSongSelect }: SongLibraryProps) {
                 <button
                   onClick={(e) => handleAddToSetlist(e, song)}
                   title="Add to setlist"
-                  className="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 active:scale-95 transition-all"
+                  className={`flex-shrink-0 w-8 h-8 flex items-center justify-center rounded-md active:scale-95 transition-all ${
+                    addedSongId === song.id
+                      ? 'text-green-400 bg-green-500/10'
+                      : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
+                  }`}
                 >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                  </svg>
+                  {addedSongId === song.id ? (
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                    </svg>
+                  ) : (
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                    </svg>
+                  )}
                 </button>
               </div>
 
@@ -109,6 +127,11 @@ function SongLibrary({ onSongSelect }: SongLibraryProps) {
           ))
         )}
       </div>
+      {showToast && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-zinc-800 border border-zinc-700 text-xs font-medium text-zinc-100 shadow-lg pointer-events-none">
+          Added to setlist
+        </div>
+      )}
     </div>
   )
 }

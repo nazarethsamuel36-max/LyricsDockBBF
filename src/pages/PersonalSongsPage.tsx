@@ -15,6 +15,7 @@ function PersonalSongsPage() {
   const [search, setSearch] = useState('')
   const [showAddForm, setShowAddForm] = useState(false)
   const [addedSongId, setAddedSongId] = useState<number | null>(null)
+  const [showToast, setShowToast] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; title: string } | null>(null)
 
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -137,9 +138,11 @@ function PersonalSongsPage() {
     e.stopPropagation()
     addToSetlist({ id: crypto.randomUUID(), type: 'song', songId, order: 0 })
     setAddedSongId(songId)
+    setShowToast(true)
     setTimeout(() => {
       setAddedSongId((prev) => (prev === songId ? null : prev))
-    }, 1000)
+      setShowToast(false)
+    }, 500)
   }
 
   const clearLongPress = () => {
@@ -525,6 +528,12 @@ function PersonalSongsPage() {
         <div className="flex-shrink-0 bg-[#121214] shadow-[0_-4px_24px_rgba(0,0,0,0.2)]">
           <BottomNavigation />
         </div>
+
+        {showToast && (
+          <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-zinc-800 border border-zinc-700 text-xs font-medium text-zinc-100 shadow-lg pointer-events-none">
+            Added to setlist
+          </div>
+        )}
       </div>
     </div>
   )
