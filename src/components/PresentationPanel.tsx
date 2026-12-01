@@ -3,6 +3,7 @@ import { useStore } from '../store/useStore'
 import { PresentationRenderer } from '../presentation/PresentationRenderer'
 import type { Presentation } from '../presentation/PresentationTypes'
 import { getSongById } from '../services/DataService'
+import { db } from '../db/Database'
 import { getCurrentRoom, getDeviceId } from '../services/RoomService'
 import { presentationRealtime } from '../services/PresentationRealtimeService'
 
@@ -28,6 +29,22 @@ function PresentationPanel() {
   const [presentation, setPresentation] = useState<Presentation | null>(null)
   const [loading, setLoading] = useState(false)
   const [songTitle, setSongTitle] = useState<string>('')
+  const [isPersonalSong, setIsPersonalSong] = useState(false)
+
+  const goLive = (secIdx: number, slideIdx: number) => {
+    if (isPersonalSong && presentation) {
+      const section = presentation.sections[secIdx]
+      const slide = section?.slides[slideIdx]
+      if (section && slide) {
+        setLiveSlide(currentSongId, secIdx, slideIdx, {
+          sectionTitle: section.title,
+          lines: slide.lines.map((l) => l.text),
+        })
+        return
+      }
+    }
+    setLiveSlide(currentSongId, secIdx, slideIdx)
+  }
 
   // ── Pre-connect Realtime Channel on Mount ────────────────────────────────
   useEffect(() => {
@@ -56,7 +73,7 @@ function PresentationPanel() {
           setIsLiveActive(false)
         } else {
           // If not live, toggle ON for currently selected slide
-          setLiveSlide(currentSongId, currentSectionIndex, currentSlideIndex)
+          goLive(currentSectionIndex, currentSlideIndex)
         }
         return
       }
@@ -87,7 +104,7 @@ function PresentationPanel() {
         
         // Inherit live state if active
         if (isLiveActive) {
-          setLiveSlide(currentSongId, nextSec, nextSlide)
+          goLive(nextSec, nextSlide)
         }
       }
 
@@ -113,7 +130,7 @@ function PresentationPanel() {
         
         // Inherit live state if active
         if (isLiveActive) {
-          setLiveSlide(currentSongId, nextSec, nextSlide)
+          goLive(nextSec, nextSlide)
         }
       }
 
@@ -157,7 +174,9 @@ function PresentationPanel() {
       try {
         setLoading(true)
         const song = await getSongById(currentSongId)
+        const personalMatch = await db.personalSongs.get(currentSongId)
         if (cancelled) return
+        setIsPersonalSong(Boolean(personalMatch))
         setSongTitle(song?.title ?? '')
         if (song?.display) {
           setPresentation(PresentationRenderer.render(song.display, presentationDensity))
@@ -238,7 +257,7 @@ function PresentationPanel() {
       setIsLiveActive(false)
     } else {
       // Click a new (or inactive) slide → make it live
-      setLiveSlide(currentSongId, sectionIndex, slideIndex)
+      goLive(sectionIndex, slideIndex)
     }
   }
 
@@ -356,7 +375,7 @@ function PresentationPanel() {
               setCurrentSectionIndex(nextSec)
               setCurrentSlideIndex(nextSlide)
               if (isLiveActive) {
-                setLiveSlide(currentSongId, nextSec, nextSlide)
+                goLive(nextSec, nextSlide)
               }
             }}
             disabled={currentSectionIndex === 0 && currentSlideIndex === 0}
@@ -383,7 +402,7 @@ function PresentationPanel() {
               setCurrentSectionIndex(nextSec)
               setCurrentSlideIndex(nextSlide)
               if (isLiveActive) {
-                setLiveSlide(currentSongId, nextSec, nextSlide)
+                goLive(nextSec, nextSlide)
               }
             }}
             disabled={isLastSlide}

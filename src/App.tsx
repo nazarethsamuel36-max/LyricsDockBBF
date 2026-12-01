@@ -7,6 +7,7 @@ import SetlistPage from './pages/SetlistPage'
 import SongPresenterPage from './pages/SongPresenterPage'
 import ViewPage from './pages/ViewPage'
 import RoomInfoPage from './pages/RoomInfoPage'
+import PersonalSongsPage from './pages/PersonalSongsPage'
 import { wakeUpSync } from './services/DataService'
 import { getCurrentRoom, verifyActiveRoom } from './services/RoomService'
 import { presentationRealtime } from './services/PresentationRealtimeService'
@@ -32,14 +33,23 @@ function App() {
 
       presentationRealtime.connect(roomId)
       unsubSync = presentationRealtime.onRequestSync(() => {
-        const { isLiveActive, liveSongId, liveSectionIndex, liveSlideIndex } = useStore.getState()
+        const { isLiveActive, liveSongId, liveSectionIndex, liveSlideIndex, liveCustomSlide } = useStore.getState()
         if (isLiveActive && liveSongId !== null) {
-          void presentationRealtime.send({
-            type: 'SHOW_SLIDE',
-            songId: liveSongId,
-            sectionIndex: liveSectionIndex,
-            slideIndex: liveSlideIndex,
-          })
+          if (liveCustomSlide) {
+            void presentationRealtime.send({
+              type: 'SHOW_CUSTOM_SLIDE',
+              songId: liveSongId,
+              sectionTitle: liveCustomSlide.sectionTitle,
+              lines: liveCustomSlide.lines,
+            })
+          } else {
+            void presentationRealtime.send({
+              type: 'SHOW_SLIDE',
+              songId: liveSongId,
+              sectionIndex: liveSectionIndex,
+              slideIndex: liveSlideIndex,
+            })
+          }
         }
       })
     }
@@ -59,6 +69,7 @@ function App() {
         <Route path="/controller" element={<SongListPage />} />
         <Route path="/songs" element={<Navigate to="/controller" replace />} />
         <Route path="/setlist" element={<SetlistPage />} />
+        <Route path="/personal" element={<PersonalSongsPage />} />
         <Route path="/presenter" element={<SongPresenterPage />} />
         <Route path="/view" element={<ViewPage />} />
         <Route path="/room-info" element={<RoomInfoPage />} />

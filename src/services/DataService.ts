@@ -213,8 +213,14 @@ export async function getSongs(): Promise<SongIndex[]> {
   return indices;
 }
 
-/** Load a song from IndexedDB, syncing the static bundle when it is missing. */
+/** Load a song from IndexedDB (personal or catalog), syncing the static bundle when missing. */
 export async function getSongById(id: number): Promise<SongDetail | null> {
+  const personalSong = await db.personalSongs.get(id);
+  if (personalSong) {
+    const display = personalSong.display || personalSong.lyrics || personalSong.chords || '';
+    return { ...personalSong, display };
+  }
+
   const localSong = await db.songs.get(id);
 
   if (localSong?.display?.trim()) return localSong;

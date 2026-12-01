@@ -39,6 +39,21 @@ function BottomNavigation() {
         Setlist
       </button>
 
+      {/* Divider */}
+      <div className="w-px bg-zinc-800" />
+
+      {/* Personal Tab */}
+      <button
+        onClick={() => navigate('/personal')}
+        className={`flex-1 py-4 text-center text-sm font-semibold tracking-wide transition-all ${
+          isActive('/personal')
+            ? 'text-white bg-[#1a1a1e]'
+            : 'text-zinc-500 hover:text-zinc-300'
+        }`}
+      >
+        Personal
+      </button>
+
       {/* Room Info Tab (shown when connected to a room) */}
       {hasActiveRoom && (
         <>

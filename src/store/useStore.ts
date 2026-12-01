@@ -20,6 +20,11 @@ function isRoomActive() {
 
 const PRESENTER_STATE_KEY = 'worship_runtime_presenter_state'
 
+interface CustomSlidePayload {
+  sectionTitle: string
+  lines: string[]
+}
+
 interface PersistedPresenterState {
   currentSongId: number | null
   currentSectionIndex: number
@@ -28,6 +33,7 @@ interface PersistedPresenterState {
   liveSongId: number | null
   liveSectionIndex: number
   liveSlideIndex: number
+  liveCustomSlide: CustomSlidePayload | null
   isLiveActive: boolean
 }
 
@@ -67,7 +73,8 @@ interface StoreState {
   liveSongId: number | null;
   liveSectionIndex: number;
   liveSlideIndex: number;
-  setLiveSlide: (songId: number | null, sectionIndex: number, slideIndex: number) => void;
+  liveCustomSlide: CustomSlidePayload | null;
+  setLiveSlide: (songId: number | null, sectionIndex: number, slideIndex: number, customSlide?: CustomSlidePayload) => void;
   isLiveActive: boolean;
   setIsLiveActive: (active: boolean) => void;
 }
@@ -96,7 +103,8 @@ export const useStore = create<StoreState>((set) => ({
       liveSongId: null,
       liveSectionIndex: 0,
       liveSlideIndex: 0,
-      isLiveActive: initialPersisted.isLiveActive ?? false,
+      liveCustomSlide: null,
+      isLiveActive: false,
     })
 
     sendRealtimeCommand(id === null ? { type: 'CLEAR_SONG' } : { type: 'LOAD_SONG', songId: id })
@@ -141,11 +149,27 @@ export const useStore = create<StoreState>((set) => ({
   liveSongId: initialPersisted.liveSongId ?? null,
   liveSectionIndex: initialPersisted.liveSectionIndex ?? 0,
   liveSlideIndex: initialPersisted.liveSlideIndex ?? 0,
-  setLiveSlide: (songId, sectionIndex, slideIndex) => {
-    set({ liveSongId: songId, liveSectionIndex: sectionIndex, liveSlideIndex: slideIndex, isLiveActive: true })
+  liveCustomSlide: initialPersisted.liveCustomSlide ?? null,
+  setLiveSlide: (songId, sectionIndex, slideIndex, customSlide) => {
+    set({
+      liveSongId: songId,
+      liveSectionIndex: sectionIndex,
+      liveSlideIndex: slideIndex,
+      liveCustomSlide: customSlide ?? null,
+      isLiveActive: true,
+    })
 
     if (songId !== null) {
-      sendRealtimeCommand({ type: 'SHOW_SLIDE', songId, sectionIndex, slideIndex })
+      if (customSlide) {
+        sendRealtimeCommand({
+          type: 'SHOW_CUSTOM_SLIDE',
+          songId,
+          sectionTitle: customSlide.sectionTitle,
+          lines: customSlide.lines,
+        })
+      } else {
+        sendRealtimeCommand({ type: 'SHOW_SLIDE', songId, sectionIndex, slideIndex })
+      }
     }
     
     if (!isRoomActive() && !isBroadcasting) {
@@ -155,10 +179,11 @@ export const useStore = create<StoreState>((set) => ({
   isLiveActive: initialPersisted.isLiveActive ?? false,
   setIsLiveActive: (active) => {
     set(active ? { isLiveActive: true } : {
-      isLiveActive: initialPersisted.isLiveActive ?? false,
+      isLiveActive: false,
       liveSongId: null,
       liveSectionIndex: 0,
       liveSlideIndex: 0,
+      liveCustomSlide: null,
     })
 
     // Only broadcast SET_LIVE when turning live OFF (blanking screen)
@@ -218,6 +243,7 @@ useStore.subscribe((state) => {
       liveSongId: state.liveSongId,
       liveSectionIndex: state.liveSectionIndex,
       liveSlideIndex: state.liveSlideIndex,
+      liveCustomSlide: state.liveCustomSlide,
       isLiveActive: state.isLiveActive,
     }
     localStorage.setItem(PRESENTER_STATE_KEY, JSON.stringify(payload))

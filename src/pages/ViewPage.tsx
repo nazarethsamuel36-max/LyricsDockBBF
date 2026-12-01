@@ -205,6 +205,22 @@ function ViewPage() {
       return
     }
 
+    if (command.type === 'SHOW_CUSTOM_SLIDE') {
+      commandSequenceRef.current += 1
+      prevSlideKey.current = `custom-${command.songId}-${command.lines.join('|')}`
+      setDiagnostic(previous => ({
+        ...previous,
+        requestedSongId: command.songId,
+        loadedSongId: command.songId,
+        status: 'READY',
+        displayed: 'VISIBLE',
+        lastDisplaySource: 'SHOW_SLIDE',
+        lastDisplayTime: Date.now(),
+      }))
+      setCurrentSlide({ lines: command.lines, sectionTitle: command.sectionTitle })
+      return
+    }
+
     // SHOW_SLIDE — primary display command
     const thisCommandId = ++commandSequenceRef.current
     const presentation = await ensurePresentation(command.songId, 1)
