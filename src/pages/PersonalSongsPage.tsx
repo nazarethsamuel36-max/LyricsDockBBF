@@ -10,9 +10,16 @@ const PERSONAL_LANGUAGES = ['English', 'Hindi', 'Marathi', 'Punjabi', 'Tamil', '
 function PersonalSongsPage() {
   const navigate = useNavigate()
   const setCurrentSongId = useStore((s) => s.setCurrentSongId)
+  const addToSetlist = useStore((s) => s.addToSetlist)
 
   const [search, setSearch] = useState('')
   const [showAddForm, setShowAddForm] = useState(false)
+  const [addedSongId, setAddedSongId] = useState<number | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; title: string } | null>(null)
+
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null)
+  const didLongPressRef = useRef(false)
 
   // Form state
   const [title, setTitle] = useState('')
@@ -126,12 +133,53 @@ function PersonalSongsPage() {
     }
   }
 
-  const handleDeleteSong = async (id: number, songTitle: string) => {
-    if (!confirm(`Delete "${songTitle}" from personal songs?`)) return
-    await db.personalSongs.delete(id)
+  const handleAddToSetlist = (e: React.MouseEvent, songId: number) => {
+    e.stopPropagation()
+    addToSetlist({ id: crypto.randomUUID(), type: 'song', songId, order: 0 })
+    setAddedSongId(songId)
+    setTimeout(() => {
+      setAddedSongId((prev) => (prev === songId ? null : prev))
+    }, 1000)
+  }
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
+    pointerStartRef.current = null
+  }
+
+  const handlePointerDown = (e: React.PointerEvent, song: SongDetail) => {
+    clearLongPress()
+    didLongPressRef.current = false
+    pointerStartRef.current = { x: e.clientX, y: e.clientY }
+    longPressTimerRef.current = setTimeout(() => {
+      didLongPressRef.current = true
+      setDeleteTarget({ id: song.id, title: song.title })
+    }, 550)
+  }
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!pointerStartRef.current || !longPressTimerRef.current) return
+    const dx = Math.abs(e.clientX - pointerStartRef.current.x)
+    const dy = Math.abs(e.clientY - pointerStartRef.current.y)
+    if (dx > 10 || dy > 10) {
+      clearLongPress()
+    }
+  }
+
+  const confirmDeleteSong = async () => {
+    if (!deleteTarget) return
+    await db.personalSongs.delete(deleteTarget.id)
+    setDeleteTarget(null)
   }
 
   const handleOpenSong = (id: number) => {
+    if (didLongPressRef.current) {
+      didLongPressRef.current = false
+      return
+    }
     setCurrentSongId(id)
     navigate('/presenter')
   }
@@ -384,7 +432,17 @@ function PersonalSongsPage() {
               {filteredSongs.map((song) => (
                 <div
                   key={song.id}
-                  className="flex items-center justify-between px-4 py-3 hover:bg-[#1a1a1e] transition-colors"
+                  onPointerDown={(e) => handlePointerDown(e, song)}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={clearLongPress}
+                  onPointerCancel={clearLongPress}
+                  onPointerLeave={clearLongPress}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    clearLongPress()
+                    setDeleteTarget({ id: song.id, title: song.title })
+                  }}
+                  className="flex items-center justify-between px-4 py-3 hover:bg-[#1a1a1e] transition-colors select-none"
                 >
                   <button
                     onClick={() => handleOpenSong(song.id)}
@@ -398,14 +456,25 @@ function PersonalSongsPage() {
                     )}
                   </button>
                   <button
-                    onClick={() => void handleDeleteSong(song.id, song.title)}
-                    className="p-2 text-zinc-500 hover:text-red-400 transition-colors"
-                    title="Delete song"
-                    aria-label={`Delete ${song.title}`}
+                    onClick={(e) => handleAddToSetlist(e, song.id)}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className={`flex-shrink-0 w-8 h-8 flex items-center justify-center rounded-md active:scale-95 transition-all ${
+                      addedSongId === song.id
+                        ? 'text-green-400 bg-green-500/10'
+                        : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
+                    }`}
+                    title="Add to setlist"
+                    aria-label={`Add ${song.title} to setlist`}
                   >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
+                    {addedSongId === song.id ? (
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                      </svg>
+                    ) : (
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                      </svg>
+                    )}
                   </button>
                 </div>
               ))}
@@ -423,6 +492,34 @@ function PersonalSongsPage() {
             </svg>
           </button>
         </div>
+
+        {/* Long-press Delete Confirmation Modal */}
+        {deleteTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+            <div className="w-full max-w-sm rounded-2xl bg-[#1a1a1e] p-5 shadow-2xl border border-zinc-800">
+              <h3 className="text-base font-bold text-zinc-100">Delete Song</h3>
+              <p className="mt-1.5 text-sm text-zinc-400">
+                Do you want to delete <span className="text-zinc-200 font-medium">"{deleteTarget.title}"</span>?
+              </p>
+              <div className="mt-5 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  className="flex-1 py-2.5 px-4 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium rounded-xl text-sm transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void confirmDeleteSong()}
+                  className="flex-1 py-2.5 px-4 bg-red-600 hover:bg-red-500 text-white font-semibold rounded-xl text-sm transition-colors"
+                >
+                  Yes
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Bottom Navigation */}
         <div className="flex-shrink-0 bg-[#121214] shadow-[0_-4px_24px_rgba(0,0,0,0.2)]">

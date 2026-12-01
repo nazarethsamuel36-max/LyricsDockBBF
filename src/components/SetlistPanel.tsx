@@ -27,10 +27,16 @@ function SetlistPanel({ onSongSelect }: SetlistPanelProps) {
       return () => { cancelled = true }
     }
 
-    db.songIndex.bulkGet(songIds).then((songs) => {
+    Promise.all([
+      db.songIndex.bulkGet(songIds),
+      db.personalSongs.bulkGet(songIds),
+    ]).then(([indexSongs, personalSongs]) => {
       if (cancelled) return
       const details: Record<number, { songNumber: number; language?: string; title: string }> = {}
-      songs.forEach((song) => {
+      personalSongs.forEach((song) => {
+        if (song) details[song.id] = { songNumber: 0, language: song.language, title: song.title }
+      })
+      indexSongs.forEach((song) => {
         if (song) details[song.id] = { songNumber: song.songNumber, language: song.language, title: song.title }
       })
       setSongDetails(details)
