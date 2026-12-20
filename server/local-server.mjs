@@ -161,8 +161,8 @@ function createLocalRoom(passwordRaw, ownerId) {
   return room
 }
 
-// Create a ready-to-scan default room on startup
-const defaultRoom = createLocalRoom(generateRoomCode(4), 'local-server')
+// Create a ready-to-scan fixed LOCAL room on startup (so OBS URL never changes)
+const defaultRoom = createLocalRoom('LOCAL', 'local-server')
 
 function upsertParticipant(roomId, deviceId, deviceType) {
   let map = participantsByRoom.get(roomId)

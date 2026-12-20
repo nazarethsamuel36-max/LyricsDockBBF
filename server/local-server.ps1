@@ -120,7 +120,7 @@ namespace WorshipRuntimeLocal
         public LocalServer(string distDir)
         {
             _distDir = Path.GetFullPath(distDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            _defaultRoom = CreateRoomInternal(GenerateRoomCode(4), "local-server");
+            _defaultRoom = CreateRoomInternal("LOCAL", "local-server");
         }
 
         private static JavaScriptSerializer NewJson()
