@@ -9,6 +9,7 @@ import {
   verifyActiveRoom,
 } from '../services/RoomService'
 import { presentationRealtime } from '../services/PresentationRealtimeService'
+import { detectTransport, type ServerInfo } from '../services/TransportService'
 import { useStore } from '../store/useStore'
 
 const QrScanner = lazy(() => import('../components/QrScanner'))
@@ -34,10 +35,14 @@ function LandingPage() {
     return Boolean(roomId && password && !isHomeStay)
   })
   const [activeRoom, setActiveRoom] = useState<ActiveRoomBanner | null>(null)
+  const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null)
 
   useEffect(() => {
     let cancelled = false
     const checkSavedRoom = async () => {
+      const info = await detectTransport()
+      if (!cancelled) setServerInfo(info)
+
       const current = getCurrentRoom()
       if (!current.roomId || !current.password) {
         setIsCheckingSession(false)
@@ -190,9 +195,26 @@ function LandingPage() {
           <h1 className="text-3xl font-semibold text-zinc-100 mb-2">
             Worship Runtime
           </h1>
-          <p className="text-sm text-zinc-500 mb-12">
+          <p className="text-sm text-zinc-500 mb-4">
             Presentation Controller System
           </p>
+
+          {serverInfo?.mode === 'local' && (
+            <div className="mb-8 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-emerald-800/70 bg-emerald-950/40 px-3.5 py-1.5 text-xs text-emerald-300">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              <span>Offline Local Mode</span>
+              <span className="font-mono text-emerald-400/90">{serverInfo.joinBaseUrl}</span>
+              {serverInfo.defaultRoomCode && (
+                <button
+                  onClick={() => navigate(`/view?room=${serverInfo.defaultRoomCode}&qr=1`)}
+                  className="ml-1 rounded bg-emerald-700/70 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-600 transition-colors cursor-pointer"
+                >
+                  Open QR ({serverInfo.defaultRoomCode})
+                </button>
+              )}
+            </div>
+          )}
+          {serverInfo?.mode !== 'local' && <div className="mb-8" />}
 
           {/* Active Room Resume Banner */}
           {activeRoom && (
@@ -337,6 +359,32 @@ function LandingPage() {
               </div>
             </div>
           </div>
+
+          {/* Offline PC Kit Download (only shown on live cloud site) */}
+          {serverInfo?.mode !== 'local' && (
+            <div className="w-full mb-8">
+              <h2 className="text-lg font-medium text-zinc-200 mb-3">
+                Offline / No-Internet Kit
+              </h2>
+              <div className="bg-[#1a1a1e] rounded-xl p-4 border border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-zinc-200">
+                    Windows Offline PC Kit (Mixer Wi-Fi)
+                  </p>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    Unzip on laptop and double-click Start.bat — control from phone with no internet.
+                  </p>
+                </div>
+                <a
+                  href="/downloads/WorshipRuntime-Offline.zip"
+                  download="WorshipRuntime-Offline.zip"
+                  className="shrink-0 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-semibold text-center transition-colors"
+                >
+                  Download ZIP
+                </a>
+              </div>
+            </div>
+          )}
 
         </div>
       </div>

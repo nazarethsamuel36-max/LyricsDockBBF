@@ -12,9 +12,11 @@ import { wakeUpSync } from './services/DataService'
 import { getCurrentRoom, verifyActiveRoom } from './services/RoomService'
 import { presentationRealtime } from './services/PresentationRealtimeService'
 import { useStore } from './store/useStore'
+import { detectTransport } from './services/TransportService'
 
 function App() {
   useEffect(() => {
+    void detectTransport()
     void wakeUpSync()
 
     const handleOnline = () => {

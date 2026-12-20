@@ -1,19 +1,38 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { getCurrentRoom, leaveRoom, endRoom } from '../services/RoomService'
+import { detectTransport, refreshTransportInfo } from '../services/TransportService'
 
 function RoomManager() {
   const { roomId, password, isOwner } = getCurrentRoom()
   const [copied, setCopied] = useState<string | null>(null)
   const [isLeaving, setIsLeaving] = useState(false)
   const [isEnding, setIsEnding] = useState(false)
+  const [joinBaseUrl, setJoinBaseUrl] = useState<string>(window.location.origin)
+  const [isLocalMode, setIsLocalMode] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    const loadInfo = async () => {
+      const info = await detectTransport()
+      if (cancelled) return
+      setJoinBaseUrl(info.joinBaseUrl)
+      setIsLocalMode(info.mode === 'local')
+      if (info.mode === 'local') {
+        const fresh = await refreshTransportInfo()
+        if (!cancelled) setJoinBaseUrl(fresh.joinBaseUrl)
+      }
+    }
+    void loadInfo()
+    return () => { cancelled = true }
+  }, [])
 
   if (!roomId || !password) {
     return null
   }
 
   const base = window.location.origin
-  const joinUrl = `${base}/join/${password}?role=controller`
+  const joinUrl = `${joinBaseUrl}/join/${password}?role=controller`
   // OBS URL: direct view with auto-join — no redirect, works in OBS browser source
   const obsUrl = `${base}/view?room=${password}`
 
@@ -51,7 +70,7 @@ function RoomManager() {
       </div>
 
       {/* QR Code — points to join URL for phones */}
-      <div className="flex justify-center mb-4">
+      <div className="flex flex-col items-center mb-4 gap-2">
         <div className="bg-white p-3 rounded-lg">
           <QRCodeSVG
             value={joinUrl}
@@ -60,6 +79,11 @@ function RoomManager() {
             includeMargin={false}
           />
         </div>
+        {isLocalMode && (
+          <span className="text-[10px] font-mono text-emerald-400">
+            Local Wi-Fi · {joinBaseUrl}
+          </span>
+        )}
       </div>
 
       {/* OBS Link — highlighted prominently */}

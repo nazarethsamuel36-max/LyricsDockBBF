@@ -8,8 +8,13 @@ interface QrScannerProps {
 
 function QrScanner({ onScan, onClose }: QrScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const onScanRef = useRef(onScan)
   const [cameraError, setCameraError] = useState<string | null>(null)
+  const [isDecodingPhoto, setIsDecodingPhoto] = useState(false)
+  const [photoError, setPhotoError] = useState<string | null>(null)
+
+  const canUseLiveCamera = Boolean(navigator.mediaDevices?.getUserMedia)
 
   useEffect(() => {
     onScanRef.current = onScan
@@ -17,8 +22,10 @@ function QrScanner({ onScan, onClose }: QrScannerProps) {
 
   useEffect(() => {
     const video = videoRef.current
-    if (!video || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError('Camera access is unavailable in this browser. Use HTTPS or localhost and try a supported browser.')
+    if (!video || !canUseLiveCamera) {
+      setCameraError(
+        'Live camera preview requires HTTPS or localhost. On mixer Wi-Fi (HTTP), tap "Take Photo of QR" below or use your phone\'s Camera app.'
+      )
       return
     }
 
@@ -35,7 +42,7 @@ function QrScanner({ onScan, onClose }: QrScannerProps) {
       if (isClosed) stopScanner()
     }).catch(() => {
       if (!isClosed) {
-        setCameraError('Camera permission was denied or the camera is unavailable. Allow access in your browser settings and try again.')
+        setCameraError('Camera permission was denied or unavailable. You can still tap "Take Photo of QR" below.')
       }
     })
 
@@ -43,7 +50,27 @@ function QrScanner({ onScan, onClose }: QrScannerProps) {
       isClosed = true
       stopScanner?.()
     }
-  }, [])
+  }, [canUseLiveCamera])
+
+  const handlePhotoSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    setPhotoError(null)
+    setIsDecodingPhoto(true)
+    const objectUrl = URL.createObjectURL(file)
+    try {
+      const reader = new BrowserQRCodeReader()
+      const result = await reader.decodeFromImageUrl(objectUrl)
+      onScanRef.current(result.getText())
+    } catch {
+      setPhotoError('Could not find a QR code in that photo. Try holding the camera closer and sharper.')
+    } finally {
+      URL.revokeObjectURL(objectUrl)
+      setIsDecodingPhoto(false)
+    }
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4" role="dialog" aria-modal="true" aria-labelledby="qr-scanner-title">
@@ -62,15 +89,49 @@ function QrScanner({ onScan, onClose }: QrScannerProps) {
           </button>
         </div>
 
-        <div className="overflow-hidden rounded-lg bg-black">
-          <video ref={videoRef} className="aspect-video w-full object-cover" autoPlay muted playsInline />
-        </div>
-        <p className="mt-3 text-center text-sm text-zinc-300">Point the camera at the QR code on the other device.</p>
+        {canUseLiveCamera && !cameraError && (
+          <>
+            <div className="overflow-hidden rounded-lg bg-black">
+              <video ref={videoRef} className="aspect-video w-full object-cover" autoPlay muted playsInline />
+            </div>
+            <p className="mt-3 text-center text-sm text-zinc-300">Point the camera at the QR code on the other device.</p>
+          </>
+        )}
+
         {cameraError && (
-          <p role="alert" className="mt-3 rounded-lg border border-red-900/70 bg-red-950/40 p-3 text-sm text-red-300">
+          <p role="alert" className="rounded-lg border border-amber-900/70 bg-amber-950/35 p-3 text-sm text-amber-200">
             {cameraError}
           </p>
         )}
+
+        {/* Photo-capture fallback works on plain HTTP LAN (mixer Wi-Fi) without HTTPS */}
+        <div className="mt-3">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => void handlePhotoSelected(e)}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={isDecodingPhoto}
+            onClick={() => fileInputRef.current?.click()}
+            className={`w-full rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors ${
+              cameraError
+                ? 'bg-indigo-600 text-white hover:bg-indigo-500 disabled:bg-zinc-800'
+                : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700 disabled:bg-zinc-900'
+            }`}
+          >
+            {isDecodingPhoto ? 'Reading QR photo...' : 'Take Photo of QR'}
+          </button>
+          {photoError && (
+            <p role="alert" className="mt-2 text-center text-xs text-red-400">
+              {photoError}
+            </p>
+          )}
+        </div>
       </div>
     </div>
   )

@@ -6,6 +6,7 @@ import { getSongById } from '../services/DataService'
 import { db } from '../db/Database'
 import { PresentationRenderer } from '../presentation/PresentationRenderer'
 import { presentationRealtime } from '../services/PresentationRealtimeService'
+import { detectTransport, refreshTransportInfo } from '../services/TransportService'
 import type { PresentationCommand } from '../types/PresentationCommand'
 
 interface CurrentSlide {
@@ -61,18 +62,38 @@ function ViewPage() {
   })
   const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'broadcast' | 'error'>('connecting')
   const prevSlideKey = useRef<string>('')
+  const hasVisibleSlideRef = useRef(false)
   const joinedRef = useRef(false)
   const presentationRef = useRef<{ songId: number; density: 4 | 2 | 1; presentation: ReturnType<typeof PresentationRenderer.render> } | null>(null)
   const loadRequestRef = useRef(0)
   const displayRequestRef = useRef(0) // Unified request ID for all display operations
   const searchParams = new URLSearchParams(window.location.search)
-  const isDirectRoomView = searchParams.has('room')
   const isQrParam = searchParams.get('qr') === '1'
   const roomParam = searchParams.get('room')
   const currentRoom = getCurrentRoom()
   const activePassword = (roomParam || currentRoom.password || '').toUpperCase()
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(
+    roomParam && currentRoom.password && roomParam.toUpperCase() !== currentRoom.password.toUpperCase()
+      ? null
+      : currentRoom.roomId
+  )
   const [showQrOverlay, setShowQrOverlay] = useState(isQrParam)
-  const qrJoinUrl = `${window.location.origin}/join/${activePassword}?role=controller`
+  const [joinBaseUrl, setJoinBaseUrl] = useState<string>(window.location.origin)
+  const [isLocalMode, setIsLocalMode] = useState(false)
+  const qrJoinUrl = `${joinBaseUrl}/join/${activePassword}?role=controller`
+
+  // ── Load local server LAN URL so phones scan the laptop IP, not localhost ──
+  useEffect(() => {
+    let cancelled = false
+    const loadTransport = async () => {
+      const info = showQrOverlay ? await refreshTransportInfo() : await detectTransport()
+      if (cancelled) return
+      setJoinBaseUrl(info.joinBaseUrl)
+      setIsLocalMode(info.mode === 'local')
+    }
+    void loadTransport()
+    return () => { cancelled = true }
+  }, [showQrOverlay])
 
   // ── Transparent background for OBS overlay ──────────────────────────────
   useEffect(() => {
@@ -145,18 +166,20 @@ function ViewPage() {
         displayed: 'INVALID',
       }))
       prevSlideKey.current = ''
+      hasVisibleSlideRef.current = false
       setCurrentSlide(null)
       return
     }
 
     const key = `${presentationRef.current?.songId}-${sectionIndex}-${slideIndex}`
     const prevKeyAtCheck = prevSlideKey.current
-    console.log('[ViewPage] showSlide CHECK:', source, { key, prevKeyAtCheck, willSkip: key === prevKeyAtCheck && currentSlide !== null })
-    if (key === prevSlideKey.current && currentSlide !== null) {
+    console.log('[ViewPage] showSlide CHECK:', source, { key, prevKeyAtCheck, willSkip: key === prevKeyAtCheck && hasVisibleSlideRef.current })
+    if (key === prevSlideKey.current && hasVisibleSlideRef.current) {
       console.log('[ViewPage] showSlide SKIPPED:', source, { key })
       return
     }
     prevSlideKey.current = key
+    hasVisibleSlideRef.current = true
     const now = Date.now()
     console.log('[ViewPage] showSlide EXEC:', source, { songId: presentationRef.current?.songId, sectionIndex, slideIndex, key })
     setDiagnostic(previous => ({
@@ -181,6 +204,7 @@ function ViewPage() {
       loadRequestRef.current += 1
       presentationRef.current = null
       prevSlideKey.current = ''
+      hasVisibleSlideRef.current = false
       setCurrentSlide(null)
       setDiagnostic(previous => ({ ...previous, requestedSongId: null, requestedSongTitle: null, loadedSongId: null, loadedSongTitle: null, status: 'EMPTY', displayed: 'BLANK' }))
       return
@@ -190,6 +214,7 @@ function ViewPage() {
       if (!command.live) {
         commandSequenceRef.current += 1
         prevSlideKey.current = '' // Reset so the same slide can immediately be re-shown
+        hasVisibleSlideRef.current = false
         setCurrentSlide(null)
         setDiagnostic(previous => ({ ...previous, status: previous.loadedSongId ? 'READY' : 'EMPTY', displayed: 'BLANK' }))
       }
@@ -208,6 +233,7 @@ function ViewPage() {
     if (command.type === 'SHOW_CUSTOM_SLIDE') {
       commandSequenceRef.current += 1
       prevSlideKey.current = `custom-${command.songId}-${command.lines.join('|')}`
+      hasVisibleSlideRef.current = true
       setDiagnostic(previous => ({
         ...previous,
         requestedSongId: command.songId,
@@ -242,10 +268,12 @@ function ViewPage() {
 
   // ── Auto-dismiss QR overlay when a mobile controller connects ─────────────
   useEffect(() => {
-    if (!showQrOverlay) return
-    const roomId = currentRoom.roomId
-    if (!roomId) return
+    if (!showQrOverlay || !activeRoomId) return
 
+    let cancelled = false
+    let unsubParticipants: (() => void) | null = null
+    let unsubBroadcast: (() => void) | null = null
+    let interval: ReturnType<typeof setInterval> | null = null
     const myDeviceId = getDeviceId()
 
     const checkForController = (participants: { device_type: string; device_id: string }[]) => {
@@ -257,48 +285,63 @@ function ViewPage() {
       }
     }
 
-    void getRoomParticipants(roomId).then(checkForController)
+    const setup = async () => {
+      await detectTransport()
+      if (cancelled) return
 
-    const unsubParticipants = subscribeToRoomParticipants(roomId, (participant) => {
-      if (participant.device_type === 'controller' && participant.device_id !== myDeviceId) {
+      void getRoomParticipants(activeRoomId).then(checkForController)
+
+      unsubParticipants = subscribeToRoomParticipants(activeRoomId, (participant) => {
+        if (participant.device_type === 'controller' && participant.device_id !== myDeviceId) {
+          setShowQrOverlay(false)
+        }
+      })
+
+      unsubBroadcast = presentationRealtime.onControllerConnected(() => {
         setShowQrOverlay(false)
-      }
-    })
+      })
 
-    const unsubBroadcast = presentationRealtime.onControllerConnected(() => {
-      setShowQrOverlay(false)
-    })
+      interval = setInterval(() => {
+        void getRoomParticipants(activeRoomId).then(checkForController)
+      }, 2000)
+    }
 
-    const interval = setInterval(() => {
-      void getRoomParticipants(roomId).then(checkForController)
-    }, 2000)
+    void setup()
 
     return () => {
-      unsubParticipants()
-      unsubBroadcast()
-      clearInterval(interval)
+      cancelled = true
+      unsubParticipants?.()
+      unsubBroadcast?.()
+      if (interval) clearInterval(interval)
     }
-  }, [showQrOverlay, currentRoom.roomId])
+  }, [showQrOverlay, activeRoomId])
 
   // ── Connection setup ──────────────────────────────────────────────────────
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const roomParam = params.get('room')
-    const currentRoom = getCurrentRoom()
+    const savedRoom = getCurrentRoom()
+    const roomParamMatchesSaved = Boolean(
+      roomParam &&
+      savedRoom.password &&
+      roomParam.toUpperCase() === savedRoom.password.toUpperCase()
+    )
 
-    // Priority 1: if this device created the room, keep it on the presentation screen.
-    if (currentRoom.roomId && currentRoom.isOwner) {
-      presentationRealtime.connect(currentRoom.roomId)
+    // Priority 1: if this device created the room (and no different ?room= was passed), stay owner
+    if (savedRoom.roomId && savedRoom.isOwner && (!roomParam || roomParamMatchesSaved)) {
+      setActiveRoomId(savedRoom.roomId)
+      presentationRealtime.connect(savedRoom.roomId)
       presentationRealtime.subscribe(handleRealtimeCommand)
       presentationRealtime.requestSync()
       setConnectionStatus('connected')
     }
-    // Priority 2: ?room=PASSWORD — auto-join silently (OBS / direct link for non-owner viewers)
+    // Priority 2: ?room=PASSWORD — auto-join silently (OBS / fresh Start.bat / direct link)
     else if (roomParam && !joinedRef.current) {
       joinedRef.current = true
       setConnectionStatus('connecting')
       joinRoom(roomParam.toUpperCase()).then((room) => {
         if (room) {
+          setActiveRoomId(room.id)
           presentationRealtime.connect(room.id)
           presentationRealtime.subscribe(handleRealtimeCommand)
           presentationRealtime.requestSync()
@@ -309,36 +352,40 @@ function ViewPage() {
       })
     } else {
       // Priority 3: Already in a room via localStorage as a viewer
-      const { roomId, isOwner } = currentRoom
+      const { roomId, isOwner } = savedRoom
       if (roomId && !isOwner) {
+        setActiveRoomId(roomId)
         presentationRealtime.connect(roomId)
         presentationRealtime.subscribe(handleRealtimeCommand)
         presentationRealtime.requestSync()
         setConnectionStatus('connected')
       } else {
-        // Priority 4: BroadcastChannel — same-device tabs
+        // Priority 4: BroadcastChannel — same-device tabs (works completely offline)
         setConnectionStatus('broadcast')
       }
     }
 
-    const roomIdentity = getCurrentRoom()
-    const bc = roomIdentity.roomId ? null : new BroadcastChannel('song-viewer')
+    const useBroadcastChannel = !roomParam && !savedRoom.roomId
+    const bc = useBroadcastChannel ? new BroadcastChannel('song-viewer') : null
     if (bc) {
+      const localDeviceId = getDeviceId()
       bc.onmessage = (event) => {
         const message = event.data
-        if (message.type === 'SELECT_BLOCK' && message.blockId === 'dynamic') {
-          if (message.senderDeviceId !== getCurrentRoom().ownerDeviceId) return
+        if (message?.type === 'SELECT_BLOCK' && message.blockId === 'dynamic') {
+          // Fixed: previously compared senderDeviceId against room ownerDeviceId (always null offline!)
+          if (message.senderDeviceId && message.senderDeviceId !== localDeviceId) return
           setConnectionStatus('broadcast')
           if (message.lines?.length > 0) {
-            // Create a minimal presentation-like object for showSlide
             const tempPresentation = {
               sections: [{
                 title: message.title ?? '',
-                slides: [{ lines: message.lines.map((text: string) => ({ text })) }]
-              }]
+                slides: [{ lines: message.lines.map((text: string) => ({ text })) }],
+              }],
             } as ReturnType<typeof PresentationRenderer.render>
             showSlide(tempPresentation, 0, 0, 'BROADCAST_CHANNEL')
           } else {
+            prevSlideKey.current = ''
+            hasVisibleSlideRef.current = false
             setCurrentSlide(null)
             setDiagnostic(previous => ({ ...previous, displayed: 'BLANK', lastDisplaySource: 'BROADCAST_CHANNEL' as DisplaySource, lastDisplayTime: Date.now() }))
           }
@@ -456,7 +503,9 @@ function ViewPage() {
               Scan to Control
             </h3>
             <p className="text-xs text-zinc-400 mb-4 leading-relaxed">
-              Scan with your phone to control lyrics live
+              {isLocalMode
+                ? 'Connect phone to the same mixer Wi-Fi and scan with your Camera app'
+                : 'Scan with your phone to control lyrics live'}
             </p>
 
             {/* QR Code SVG */}
@@ -468,6 +517,12 @@ function ViewPage() {
                 includeMargin={false}
               />
             </div>
+
+            {isLocalMode && (
+              <div className="bg-emerald-950/40 border border-emerald-800/60 rounded-lg px-3 py-1.5 mb-3 w-full text-[11px] font-mono text-emerald-300 break-all">
+                {qrJoinUrl}
+              </div>
+            )}
 
             {/* Room Password */}
             <div className="bg-[#0f0f12] border border-zinc-800 rounded-lg px-4 py-2.5 mb-3 w-full flex items-center justify-between">
