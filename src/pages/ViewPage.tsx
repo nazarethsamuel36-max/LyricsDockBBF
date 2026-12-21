@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { getCurrentRoom, joinRoom, subscribeToRoomParticipants, getRoomParticipants, getDeviceId } from '../services/RoomService'
 import { getSongById } from '../services/DataService'
 import { db } from '../db/Database'
-import { PresentationRenderer } from '../presentation/PresentationRenderer'
+import { PresentationRenderer, PROJECTOR_STAGE } from '../presentation/PresentationRenderer'
 import { presentationRealtime } from '../services/PresentationRealtimeService'
 import { detectTransport, refreshTransportInfo } from '../services/TransportService'
 import type { PresentationCommand } from '../types/PresentationCommand'
@@ -80,7 +80,20 @@ function ViewPage() {
   const [showQrOverlay, setShowQrOverlay] = useState(isQrParam)
   const [joinBaseUrl, setJoinBaseUrl] = useState<string>(window.location.origin)
   const [isLocalMode, setIsLocalMode] = useState(false)
+  const [viewport, setViewport] = useState<{ w: number; h: number }>(() =>
+    typeof window !== 'undefined'
+      ? { w: window.innerWidth, h: window.innerHeight }
+      : { w: PROJECTOR_STAGE.width, h: PROJECTOR_STAGE.height }
+  )
   const qrJoinUrl = `${joinBaseUrl}/join/${activePassword}?role=controller`
+
+  useEffect(() => {
+    const handleResize = () => {
+      setViewport({ w: window.innerWidth, h: window.innerHeight })
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
 
   // ── Load local server LAN URL so phones scan the laptop IP, not localhost ──
   useEffect(() => {
@@ -376,13 +389,21 @@ function ViewPage() {
           if (message.senderDeviceId && message.senderDeviceId !== localDeviceId) return
           setConnectionStatus('broadcast')
           if (message.lines?.length > 0) {
-            const tempPresentation = {
-              sections: [{
-                title: message.title ?? '',
-                slides: [{ lines: message.lines.map((text: string) => ({ text })) }],
-              }],
-            } as ReturnType<typeof PresentationRenderer.render>
-            showSlide(tempPresentation, 0, 0, 'BROADCAST_CHANNEL')
+            const contentKey = `bc-${message.title ?? ''}-${message.lines.join('|')}`
+            if (contentKey === prevSlideKey.current && hasVisibleSlideRef.current) return
+            prevSlideKey.current = contentKey
+            hasVisibleSlideRef.current = true
+            setDiagnostic(previous => ({
+              ...previous,
+              sectionIndex: 0,
+              slideIndex: 0,
+              requestedSlideExists: true,
+              slideExists: true,
+              displayed: 'VISIBLE',
+              lastDisplaySource: 'BROADCAST_CHANNEL',
+              lastDisplayTime: Date.now(),
+            }))
+            setCurrentSlide({ lines: message.lines, sectionTitle: message.title ?? '' })
           } else {
             prevSlideKey.current = ''
             hasVisibleSlideRef.current = false
@@ -430,6 +451,7 @@ function ViewPage() {
   }, [mismatchKey])
 
   const isProjectorMode = connectionStatus === 'broadcast'
+  const stageScale = Math.min(viewport.w / PROJECTOR_STAGE.width, viewport.h / PROJECTOR_STAGE.height)
 
   const handleToggleFullscreen = () => {
     if (document.fullscreenElement) {
@@ -443,7 +465,7 @@ function ViewPage() {
     <div
       onDoubleClick={handleToggleFullscreen}
       className={`flex h-screen w-screen flex-col items-center overflow-hidden select-none ${
-        isProjectorMode ? 'bg-black justify-center py-[6vh]' : 'bg-transparent justify-end pb-[6vh]'
+        isProjectorMode ? 'bg-black justify-center' : 'bg-transparent justify-end pb-[6vh]'
       }`}
     >
 
@@ -459,34 +481,69 @@ function ViewPage() {
       </button>
 
       {currentSlide && (
-        <div
-          key={currentSlide.lines.join('|')}
-          className={`text-center px-12 animate-[fadeIn_0.3s_ease-out] ${
-            isProjectorMode ? 'max-w-7xl' : 'max-w-6xl'
-          }`}
-        >
-          <div className="flex flex-col gap-4">
-            {currentSlide.lines.map((line, index) => (
-              <div
-                key={index}
-                className={`presentation-lyrics font-semibold leading-snug text-white ${
-                  isProjectorMode ? 'text-[80px]' : 'text-[60px]'
-                }`}
-                style={{
-                  // Layered shadow keeps white lyrics readable over bright backgrounds.
-                  textShadow: `
-                    0 1px 3px rgba(0,0,0,1),
-                    0 3px 8px rgba(0,0,0,0.95),
-                    0 8px 24px rgba(0,0,0,0.85),
-                    0 0 40px rgba(0,0,0,0.70)
-                  `,
-                }}
-              >
-                {line}
+        isProjectorMode ? (
+          <div
+            className="flex shrink-0 items-center justify-center overflow-hidden"
+            style={{
+              width: `${PROJECTOR_STAGE.width}px`,
+              height: `${PROJECTOR_STAGE.height}px`,
+              padding: `${PROJECTOR_STAGE.paddingY}px ${PROJECTOR_STAGE.paddingX}px`,
+              transform: `scale(${stageScale})`,
+              transformOrigin: 'center center',
+            }}
+          >
+            <div
+              key={currentSlide.lines.join('|')}
+              className="w-full text-center animate-[fadeIn_0.3s_ease-out]"
+            >
+              <div className="flex flex-col" style={{ gap: `${PROJECTOR_STAGE.gap}px` }}>
+                {currentSlide.lines.map((line, index) => (
+                  <div
+                    key={index}
+                    className="presentation-lyrics font-semibold text-white"
+                    style={{
+                      fontSize: `${PROJECTOR_STAGE.fontSize}px`,
+                      lineHeight: PROJECTOR_STAGE.lineHeight,
+                      textShadow: `
+                        0 1px 3px rgba(0,0,0,1),
+                        0 3px 8px rgba(0,0,0,0.95),
+                        0 8px 24px rgba(0,0,0,0.85),
+                        0 0 40px rgba(0,0,0,0.70)
+                      `,
+                    }}
+                  >
+                    {line}
+                  </div>
+                ))}
               </div>
-            ))}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div
+            key={currentSlide.lines.join('|')}
+            className="text-center max-w-6xl px-12 animate-[fadeIn_0.3s_ease-out]"
+          >
+            <div className="flex flex-col gap-4">
+              {currentSlide.lines.map((line, index) => (
+                <div
+                  key={index}
+                  className="presentation-lyrics text-[60px] font-semibold leading-snug text-white"
+                  style={{
+                    // Layered shadow keeps white lyrics readable over bright backgrounds.
+                    textShadow: `
+                      0 1px 3px rgba(0,0,0,1),
+                      0 3px 8px rgba(0,0,0,0.95),
+                      0 8px 24px rgba(0,0,0,0.85),
+                      0 0 40px rgba(0,0,0,0.70)
+                    `,
+                  }}
+                >
+                  {line}
+                </div>
+              ))}
+            </div>
+          </div>
+        )
       )}
 
       {/* Tiny connection indicator */}
