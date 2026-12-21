@@ -430,16 +430,18 @@ function ViewPage() {
   }, [mismatchKey])
 
   const isProjectorMode = connectionStatus === 'broadcast'
-  const lineCount = currentSlide?.lines.length ?? 0
-  const projectorFontSizeClass =
-    lineCount >= 7
-      ? 'text-[clamp(1.75rem,3.6vh,3rem)]'
-      : lineCount >= 5
-        ? 'text-[clamp(2rem,4.4vh,3.5rem)]'
-        : 'text-[clamp(2.25rem,5.2vh,4.25rem)]'
+
+  const handleToggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {})
+    } else {
+      void document.documentElement.requestFullscreen().catch(() => {})
+    }
+  }
 
   return (
     <div
+      onDoubleClick={handleToggleFullscreen}
       className={`flex h-screen w-screen flex-col items-center overflow-hidden select-none ${
         isProjectorMode ? 'bg-black justify-center py-[6vh]' : 'bg-transparent justify-end pb-[6vh]'
       }`}
@@ -468,7 +470,7 @@ function ViewPage() {
               <div
                 key={index}
                 className={`presentation-lyrics font-semibold leading-snug text-white ${
-                  isProjectorMode ? projectorFontSizeClass : 'text-[60px]'
+                  isProjectorMode ? 'text-[80px]' : 'text-[60px]'
                 }`}
                 style={{
                   // Layered shadow keeps white lyrics readable over bright backgrounds.
