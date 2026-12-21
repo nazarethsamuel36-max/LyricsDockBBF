@@ -5,13 +5,15 @@ interface Stanza {
   lines: string[];
 }
 
+export type PresentationDensity = 4 | 2 | 1 | 'verse';
+
 export class PresentationRenderer {
   /**
    * Render a display string into a Presentation model
    * @param display - The raw display text from the song
-   * @param density - Maximum lines per slide (4 or 2)
+   * @param density - Maximum lines per slide (4, 2, 1, or 'verse' for full stanza)
    */
-  static render(display: string, density: 4 | 2 | 1 = 1): Presentation {
+  static render(display: string, density: PresentationDensity = 1): Presentation {
     const stanzas = this.parseStanzas(display);
     const sections = this.buildSections(stanzas, density);
     
@@ -88,9 +90,9 @@ export class PresentationRenderer {
   /**
    * Build sections from stanzas with slide generation
    * @param stanzas - Parsed stanzas from display text
-   * @param density - Maximum lines per slide (4 or 2 or 1)
+   * @param density - Maximum lines per slide (4, 2, 1, or 'verse')
    */
-  private static buildSections(stanzas: Stanza[], density: 4 | 2 | 1): Section[] {
+  private static buildSections(stanzas: Stanza[], density: PresentationDensity): Section[] {
     const sections: Section[] = [];
     
     for (const stanza of stanzas) {
@@ -110,13 +112,21 @@ export class PresentationRenderer {
   /**
    * Generate slides from stanza lines
    * @param lines - Lyric lines from a stanza
-   * @param density - Maximum lines per slide (4, 2, or 1)
+   * @param density - Maximum lines per slide (4, 2, 1, or 'verse')
+   * 'verse' mode: entire stanza on one slide
    * 1-line mode: 1 line per slide
    * 4-line mode: balanced distribution
    * 2-line mode: simple chunking for maximum readability
    */
-  private static generateSlides(lines: string[], density: 4 | 2 | 1): Slide[] {
+  private static generateSlides(lines: string[], density: PresentationDensity): Slide[] {
     if (lines.length === 0) return [];
+
+    // Verse mode: full stanza on a single slide (splits only at [section] markers or blank lines)
+    if (density === 'verse') {
+      return [{
+        lines: lines.map(text => ({ text }))
+      }];
+    }
     
     // 1-line mode: 1 line per slide
     if (density === 1) {

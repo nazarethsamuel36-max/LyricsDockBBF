@@ -429,8 +429,21 @@ function ViewPage() {
     if (mismatches.length > 0) console.warn('[PresentationSyncDiagnostic]', mismatches)
   }, [mismatchKey])
 
+  const isProjectorMode = connectionStatus === 'broadcast'
+  const lineCount = currentSlide?.lines.length ?? 0
+  const projectorFontSizeClass =
+    lineCount >= 7
+      ? 'text-[clamp(1.75rem,3.6vh,3rem)]'
+      : lineCount >= 5
+        ? 'text-[clamp(2rem,4.4vh,3.5rem)]'
+        : 'text-[clamp(2.25rem,5.2vh,4.25rem)]'
+
   return (
-    <div className="flex h-screen w-screen flex-col bg-transparent items-center justify-end pb-[6vh] overflow-hidden select-none">
+    <div
+      className={`flex h-screen w-screen flex-col items-center overflow-hidden select-none ${
+        isProjectorMode ? 'bg-black justify-center py-[6vh]' : 'bg-transparent justify-end pb-[6vh]'
+      }`}
+    >
 
       {/* Invisible corner hotspot to exit presentation view (works in both Create Room & Create QR) */}
       <button
@@ -446,13 +459,17 @@ function ViewPage() {
       {currentSlide && (
         <div
           key={currentSlide.lines.join('|')}
-          className="text-center max-w-6xl px-12 animate-[fadeIn_0.3s_ease-out]"
+          className={`text-center px-12 animate-[fadeIn_0.3s_ease-out] ${
+            isProjectorMode ? 'max-w-7xl' : 'max-w-6xl'
+          }`}
         >
           <div className="flex flex-col gap-4">
             {currentSlide.lines.map((line, index) => (
               <div
                 key={index}
-                className="presentation-lyrics text-[60px] font-semibold leading-snug text-white"
+                className={`presentation-lyrics font-semibold leading-snug text-white ${
+                  isProjectorMode ? projectorFontSizeClass : 'text-[60px]'
+                }`}
                 style={{
                   // Layered shadow keeps white lyrics readable over bright backgrounds.
                   textShadow: `

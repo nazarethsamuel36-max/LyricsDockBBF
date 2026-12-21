@@ -11,7 +11,8 @@ function PresentationPanel() {
   const currentSongId = useStore((s) => s.currentSongId)
   const currentSectionIndex = useStore((s) => s.currentSectionIndex)
   const currentSlideIndex = useStore((s) => s.currentSlideIndex)
-  const presentationDensity = useStore((s) => s.presentationDensity)
+  const isRoomMode = Boolean(getCurrentRoom().roomId)
+  const effectiveDensity = isRoomMode ? 1 : 'verse'
   const setCurrentSectionIndex = useStore((s) => s.setCurrentSectionIndex)
   const setCurrentSlideIndex = useStore((s) => s.setCurrentSlideIndex)
   const resetPresentation = useStore((s) => s.resetPresentation)
@@ -179,7 +180,7 @@ function PresentationPanel() {
         setIsPersonalSong(Boolean(personalMatch))
         setSongTitle(song?.title ?? '')
         if (song?.display) {
-          setPresentation(PresentationRenderer.render(song.display, presentationDensity))
+          setPresentation(PresentationRenderer.render(song.display, effectiveDensity))
         } else {
           setPresentation(null)
         }
@@ -198,7 +199,7 @@ function PresentationPanel() {
     }
     load()
     return () => { cancelled = true }
-  }, [currentSongId, presentationDensity])
+  }, [currentSongId, effectiveDensity])
 
   // ── Broadcast active live slide (or empty state if Live = OFF) ────────────
   useEffect(() => {
@@ -281,7 +282,9 @@ function PresentationPanel() {
           )}
         </div>
 
-        <span className="flex-shrink-0 ml-4 text-[11px] uppercase tracking-wider text-zinc-500">2 lines</span>
+        <span className="flex-shrink-0 ml-4 text-[11px] uppercase tracking-wider text-zinc-500">
+          {isRoomMode ? '1 line' : 'Verse'}
+        </span>
       </div>
 
       {/* ── Content area ── */}
