@@ -32,10 +32,10 @@ export class SearchEngine {
 
   // Lyrics Search Index (new)
   private static lyricsMiniSearch = new MiniSearch<LyricsDocument>({
-    fields: ['lyricsSearch', 'title'],
+    fields: ['lyricsSearch'],
     storeFields: ['id', 'songNumber', 'title', 'language'],
     searchOptions: {
-      boost: { lyricsSearch: 1, title: 0.5 },
+      boost: { lyricsSearch: 1 },
       // Use AND so ALL words must be present — prevents false positives from common words.
       // Fuzzy and prefix are kept for single-word typed queries but overridden for long phrases.
       combineWith: 'AND',

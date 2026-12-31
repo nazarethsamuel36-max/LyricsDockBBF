@@ -145,7 +145,7 @@ function computeRankingScore(
     return { score: 100000 + miniSearchScore, tier: 3, reason: 'Substring match' };
   }
   
-  return { score: miniSearchScore, tier: 4, reason: 'MiniSearch score only' };
+  return { score: miniSearchScore, tier: 5, reason: 'MiniSearch score only' };
 }
 
 /**
@@ -240,14 +240,15 @@ export class SearchRanker {
         let reason: string;
         
         if (hasExactPhrase && queryWordCount >= 2) {
-          // Exact contiguous phrase found — rank above ALL title tiers
-          lyricsScore = 20000000 + candidate.score;
-          tier = 0;
-          reason = 'Exact lyrics phrase match';
-        } else {
-          // Lyrics-only matches get lower priority scores (below all title tiers)
+          // Exact contiguous phrase found — ranks above weak title candidates (Tier 5)
+          // but below strong title matches (Tiers 1–3)
           lyricsScore = 50000 + candidate.score;
           tier = 4;
+          reason = 'Exact lyrics phrase match';
+        } else {
+          // Partial / single-word lyrics matches — lowest priority
+          lyricsScore = 25000 + candidate.score;
+          tier = 6;
           reason = 'Lyrics match';
         }
         
@@ -262,15 +263,22 @@ export class SearchRanker {
       })
       .filter((r): r is NonNullable<typeof r> => r !== null);
     
-    // Merge and sort all candidates
+    // Merge and sort all candidates (category/tier first, then relevance score within tier)
     const allCandidates = [...rankedTitleCandidates, ...lyricsOnlyCandidates]
-      .sort((a, b) => b.score - a.score);
+      .sort((a, b) => {
+        // Primary: match category (tier) — lower tier = higher priority
+        if (a.tier !== b.tier) {
+          return a.tier - b.tier;
+        }
+        // Secondary: relevance score within same category
+        return b.score - a.score;
+      });
     
     // Search Engine 1.0: Separate Primary Rank and Secondary Rank
-    // Primary Rank (score >= 1000000): NO LIMIT - show all songs starting with query word
-    // Secondary Rank (score < 1000000): Apply limit
-    const primaryRankResults = allCandidates.filter(r => r.score >= 1000000);
-    const secondaryRankResults = allCandidates.filter(r => r.score < 1000000);
+    // Primary Rank (tier <= 2): NO LIMIT - show all songs starting with query word (title starts or word starts)
+    // Secondary Rank (tier > 2): Apply limit
+    const primaryRankResults = allCandidates.filter(r => r.tier <= 2);
+    const secondaryRankResults = allCandidates.filter(r => r.tier > 2);
     
     const finalRanked = [...primaryRankResults, ...secondaryRankResults.slice(0, limit)].slice(0, Math.max(limit, 30));
     
