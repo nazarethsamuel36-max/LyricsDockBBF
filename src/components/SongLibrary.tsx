@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '../store/useStore'
-import { getSongs } from '../services/DataService'
+import { batchDownloadSongs, getSongs } from '../services/DataService'
 import { SearchEngine } from '../utils/SearchEngine'
 import { formatSongNumber } from '../utils/SongFormatter'
 import { db, type SongIndex } from '../db/Database'
@@ -17,10 +17,15 @@ function SongLibrary({ onSongSelect }: SongLibraryProps) {
   const [allSongs, setAllSongs] = useState<SongIndex[]>([])
   const [filteredSongs, setFilteredSongs] = useState<(SongIndex & { score?: number; matchType?: 'title' | 'lyrics' | 'both'; lyricsSnippet?: string })[]>([])
   const [loading, setLoading] = useState(true)
+  const [lyricsReady, setLyricsReady] = useState(() => SearchEngine.hasLyricsIndex())
   const [addedSongId, setAddedSongId] = useState<number | null>(null)
   const [showToast, setShowToast] = useState(false)
 
-  useEffect(() => { loadSongs() }, [])
+  useEffect(() => {
+    const unsubscribe = SearchEngine.onLyricsIndexed(() => setLyricsReady(true))
+    loadSongs()
+    return unsubscribe
+  }, [])
 
   useEffect(() => {
     if (allSongs.length === 0) return
@@ -33,7 +38,7 @@ function SongLibrary({ onSongSelect }: SongLibraryProps) {
     } else {
       setFilteredSongs(songs)
     }
-  }, [selectedLanguage, searchQuery, allSongs])
+  }, [selectedLanguage, searchQuery, allSongs, lyricsReady])
 
   const loadSongs = async () => {
     try {
@@ -41,8 +46,15 @@ function SongLibrary({ onSongSelect }: SongLibraryProps) {
       const songs = await getSongs()
       setAllSongs(songs)
       if (songs.length > 0) await SearchEngine.indexSongs(songs)
-      const songDetails = await db.songs.toArray()
-      if (songDetails.length > 0) await SearchEngine.indexLyrics(songDetails)
+      let songDetails = await db.songs.toArray()
+      if (songDetails.length === 0) {
+        await batchDownloadSongs()
+        songDetails = await db.songs.toArray()
+      }
+      if (songDetails.length > 0 && !SearchEngine.hasLyricsIndex()) {
+        await SearchEngine.indexLyrics(songDetails)
+      }
+      setLyricsReady(SearchEngine.hasLyricsIndex())
       setFilteredSongs(songs)
     } catch (err) {
       console.error('Failed to load songs:', err)

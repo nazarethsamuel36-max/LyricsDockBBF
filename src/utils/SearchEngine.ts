@@ -46,8 +46,20 @@ export class SearchEngine {
 
   private static isTitleIndexed = false;
   private static isLyricsIndexed = false;
+  private static lyricsIndexedListeners = new Set<() => void>();
   private static searchDocCache: Map<number, SearchDocument> = new Map();
   private static lyricsDocCache: Map<number, LyricsDocument> = new Map();
+
+  static hasLyricsIndex(): boolean {
+    return this.isLyricsIndexed;
+  }
+
+  static onLyricsIndexed(listener: () => void): () => void {
+    this.lyricsIndexedListeners.add(listener);
+    return () => {
+      this.lyricsIndexedListeners.delete(listener);
+    };
+  }
 
   static async indexSongs(songs: SongIndex[]) {
     console.log('[SearchEngine] indexSongs: Building SearchDocuments for', songs.length, 'songs');
@@ -97,6 +109,7 @@ export class SearchEngine {
     // Cache LyricsDocuments for snippet extraction
     this.lyricsDocCache = new Map(unique.map(s => [s.id, s]));
     console.log('[SearchEngine] indexLyrics: Cached', this.lyricsDocCache.size, 'LyricsDocuments');
+    this.lyricsIndexedListeners.forEach(listener => listener());
   }
 
   static search(songs: SongIndex[], query: string): (SongIndex & { score: number; matchType: 'title' | 'lyrics' | 'both'; lyricsSnippet?: string })[] {

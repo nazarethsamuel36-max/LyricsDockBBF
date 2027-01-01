@@ -227,8 +227,10 @@ export class SearchRanker {
           return null;
         }
         
-        // Extract lyrics snippet for display (use original query to get exact user input)
-        const lyricsSnippet = extractLyricsSnippet(lyricsDoc.lyricsSearch, query);
+        // Extract lyrics snippet for display (prefer normalizedQuery so transliteration variants match lyricsSearch)
+        const lyricsSnippet =
+          extractLyricsSnippet(lyricsDoc.lyricsSearch, normalizedQuery) ||
+          extractLyricsSnippet(lyricsDoc.lyricsSearch, query);
         
         // === EXACT PHRASE BOOST ===
         // If the cleaned lyrics contain the normalized query as a contiguous substring,
