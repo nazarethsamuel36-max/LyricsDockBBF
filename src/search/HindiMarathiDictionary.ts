@@ -343,7 +343,12 @@ export function canonicalizeTokenFast(token: string): string {
  * Does NOT run Levenshtein — safe for long lyric strings.
  */
 export function canonicalizeForIndex(text: string): string {
-  const tokens = text.toLowerCase().trim().split(/\s+/);
+  const cleaned = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0900-\u097f\s]/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  const tokens = cleaned.split(/\s+/);
   return tokens.map(canonicalizeTokenFast).join(' ');
 }
 
@@ -360,7 +365,12 @@ export function canonicalizeForIndex(text: string): string {
  * Safe only for short queries (user input), NOT for indexing.
  */
 export function canonicalizeQuery(query: string): string {
-  const tokens = query.toLowerCase().trim().split(/\s+/);
+  const cleaned = query
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0900-\u097f\s]/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  const tokens = cleaned.split(/\s+/);
   return tokens.map(canonicalizeToken).join(' ');
 }
 

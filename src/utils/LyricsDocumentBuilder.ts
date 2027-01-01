@@ -58,6 +58,10 @@ function cleanLyricsForSearch(lyrics: string): string {
   cleaned = cleaned.replace(/<[^>]+>/g, ''); // Remove <html>
   cleaned = cleaned.replace(/\([^)]*\)/g, ''); // Remove (parenthetical notes)
 
+  // Strip punctuation (keep alphanumeric + Devanagari + whitespace) so phrase matching
+  // and dictionary normalization work across commas, periods, semicolons, etc.
+  cleaned = cleaned.replace(/[^a-z0-9\u0900-\u097f\s]/gi, ' ');
+
   // Normalize whitespace: collapse multiple spaces/newlines into single space
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
 
